@@ -1,0 +1,7 @@
+node_modules/
+.env
+.mcp.json
+channels/whatsapp/auth_info/
+channels/whatsapp/store/
+/tmp/
+*.log

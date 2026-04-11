@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "whatsapp": {
+      "command": "bun",
+      "args": ["run", "--cwd", "./channels/whatsapp", "--shell=bun", "--silent", "start"]
+    },
+    "webhook": {
+      "command": "bun",
+      "args": ["./channels/webhook/server.ts"]
+    }
+  }
+}
