@@ -29,11 +29,13 @@ while [ ! -f "$STOP_FILE" ]; do
   nohup ./scripts/heartbeat.sh 15 > /tmp/heartbeat.log 2>&1 &
   HEARTBEAT_PID=$!
 
-  # Run Claude Code with WhatsApp channel
+  # Run Claude Code with WhatsApp channel.
+  # Note the argument order: --dangerously-load-development-channels takes a
+  # variable number of channel entries, so --continue MUST come last so its
+  # "session-reboot" message doesn't get slurped into the channels list.
   claude \
-    --continue \
     --dangerously-load-development-channels server:whatsapp \
-    "session-reboot"
+    --continue "session-reboot"
 
   # Clean up heartbeat on exit
   kill $HEARTBEAT_PID 2>/dev/null || true
