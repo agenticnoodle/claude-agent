@@ -39,15 +39,27 @@ if [ ! -f .mcp.json ] && [ -f .mcp.json.example ]; then
   echo "Created .mcp.json"
 fi
 
-# Install WhatsApp channel dependencies
+# Install WhatsApp channel dependencies (Bun)
 if [ -d channels/whatsapp ]; then
   if command -v bun >/dev/null 2>&1; then
-    echo "Installing dependencies..."
+    echo "Installing WhatsApp channel dependencies..."
     (cd channels/whatsapp && bun install --silent 2>/dev/null) \
       || echo "bun install failed — you can retry with 'cd channels/whatsapp && bun install'"
   else
-    echo "bun not found — skipping dependency install."
+    echo "bun not found — skipping WhatsApp dependency install."
     echo "Install bun from https://bun.sh then run: cd channels/whatsapp && bun install"
+  fi
+fi
+
+# Install Signal channel dependencies (npm)
+if [ -d channels/signal ]; then
+  if command -v npm >/dev/null 2>&1; then
+    echo "Installing Signal channel dependencies..."
+    (cd channels/signal && npm install --silent 2>/dev/null) \
+      || echo "npm install failed — you can retry with 'cd channels/signal && npm install'"
+  else
+    echo "npm not found — skipping Signal dependency install."
+    echo "Install Node.js then run: cd channels/signal && npm install"
   fi
 fi
 

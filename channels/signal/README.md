@@ -8,6 +8,16 @@ Talk to Claude Code from your phone via Signal. Send a Note to Self message, and
 
 signal-cli links as a secondary device on your Signal number. When you send a Note to Self, the message syncs to signal-cli, which forwards it to Claude Code as a channel event. Claude's replies come back through Signal.
 
+## Architecture
+
+Split-process model — code changes to the daemon don't require a Claude session reboot.
+
+- **`src/signal-daemon.ts`** — long-running parent process. Holds the signal-cli java subprocess + TCP connection. Listens on a Unix domain socket and exposes an RPC API. Detached from any Claude session.
+- **`src/signal.ts`** — thin MCP shim. Spawned by Claude as a stdio MCP child. Forwards `reply` / `send` calls and inbound notifications between Claude and the daemon. Auto-starts the daemon if it isn't already running.
+- **`src/ipc.ts`** — frame protocol shared by daemon and shim.
+
+Edit `src/signal-daemon.ts` → run `./scripts/signal-daemon.sh restart`. The shim reconnects on its own; Claude does NOT need to reboot.
+
 ## Prerequisites
 
 - **Java 25+** — [Adoptium](https://adoptium.net/temurin/releases/?package=jre) / `brew install openjdk` / `apt install openjdk-25-jre-headless`

@@ -4,6 +4,10 @@
       "command": "bun",
       "args": ["run", "--cwd", "./channels/whatsapp", "--shell=bun", "--silent", "start"]
     },
+    "signal": {
+      "command": "npm",
+      "args": ["run", "--prefix", "./channels/signal", "--silent", "start"]
+    },
     "webhook": {
       "command": "bun",
       "args": ["./channels/webhook/server.ts"]

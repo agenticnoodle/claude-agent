@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "npx tsx src/signal.ts",
+    "daemon": "npx tsx src/signal-daemon.ts",
     "setup": "npx tsx src/setup.ts",
     "uninstall": "npx tsx src/uninstall.ts",
     "link": "npx tsx src/link.ts",
