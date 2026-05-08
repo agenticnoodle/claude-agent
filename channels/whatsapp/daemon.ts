@@ -165,6 +165,14 @@ type GroupPolicy = {
 
 type Access = {
   dmPolicy: 'open' | 'pairing' | 'allowlist' | 'disabled'
+  /**
+   * The single sender authorized to approve / deny tool-permission prompts
+   * and receive routed permission requests. Set on first pairing or via
+   * the access skill (`owner set <senderId>`). Without it, only allowFrom
+   * gating is in effect — which means *any* whitelisted sender could
+   * approve, and that's the gap this field closes.
+   */
+  ownerId?: string
   allowFrom: string[]
   groups: Record<string, GroupPolicy>
   pending: Record<string, PendingEntry>
@@ -189,6 +197,7 @@ function readAccessFile(): Access {
     const parsed = JSON.parse(raw) as Partial<Access>
     return {
       dmPolicy: parsed.dmPolicy ?? 'pairing',
+      ownerId: parsed.ownerId,
       allowFrom: parsed.allowFrom ?? [],
       groups: parsed.groups ?? {},
       pending: parsed.pending ?? {},
@@ -230,6 +239,51 @@ function pruneExpired(a: Access): boolean {
     }
   }
   return changed
+}
+
+/**
+ * Resolve the effective owner sender-id given an access policy.
+ *
+ * Preferred: explicit `ownerId` field (set via the access skill or auto-set
+ * on first pairing).
+ *
+ * Fallback for legacy access.json with no ownerId set: if exactly one
+ * sender is in allowFrom, treat that one as the implicit owner. Logs a
+ * warning so the operator notices and migrates explicitly. If allowFrom
+ * has 0 or >1 entries, returns null — permission flow is then closed
+ * until the operator sets ownerId.
+ */
+function effectiveOwnerId(access: Access): string | null {
+  if (access.ownerId) return access.ownerId
+  if (access.allowFrom.length === 1) {
+    process.stderr.write(
+      `whatsapp daemon: WARNING — access.json has no ownerId; falling back to single allowFrom entry "${access.allowFrom[0]}". Set explicitly via /whatsapp:access owner set <senderId> to silence this.\n`,
+    )
+    return access.allowFrom[0]!
+  }
+  return null
+}
+
+/**
+ * Check whether a given (sender, chat) pair is authorized to approve / deny
+ * permission prompts. The two-part rule: sender must be the resolved owner,
+ * AND the chat must be the owner's DM (not a group). Group approvals are
+ * never accepted because group membership is a wider trust boundary than
+ * the owner-only invariant requires.
+ */
+function isPermissionApprovalAuthorized(
+  senderId: string,
+  chatJid: string,
+  access: Access,
+): boolean {
+  const owner = effectiveOwnerId(access)
+  if (!owner) return false
+  if (senderId !== owner) return false
+  if (isGroup(chatJid)) return false
+  // Chat must be the owner's own DM thread (not a different DM that owner
+  // somehow types into — e.g. if owner is allowlisted under multiple JIDs).
+  const chatSenderId = jidToSenderId(chatJid)
+  return chatSenderId === owner
 }
 
 function assertAllowedChat(chat_id: string): void {
@@ -703,7 +757,9 @@ async function handleInbound(msg: WAMessage): Promise<void> {
 
   lastKnownJids.set(senderId, chatJid)
 
-  // Permission-reply intercept
+  // Permission-reply intercept — gated on owner-only authorization to
+  // close the gap where any whitelisted sender (in any chat where the
+  // prompt was visible) could approve tool calls.
   const trimmed = text.trim().toLowerCase()
   let permBehavior: 'allow' | 'deny' | null = null
   let permRequestId: string | null = null
@@ -727,6 +783,19 @@ async function handleInbound(msg: WAMessage): Promise<void> {
   }
 
   if (permBehavior && permRequestId) {
+    if (!isPermissionApprovalAuthorized(senderId, chatJid, access)) {
+      // Reaction-only feedback so the unauthorized approver sees the
+      // attempt was noticed but didn't land. No state change.
+      process.stderr.write(
+        `whatsapp daemon: rejected permission ${permBehavior} from non-owner senderId=${senderId} chat=${chatJid}\n`,
+      )
+      if (sock && msgId) {
+        void sock
+          .sendMessage(chatJid, { react: { text: '🔒', key: msg.key } })
+          .catch(() => {})
+      }
+      return
+    }
     broadcastNotification(NOTIFICATIONS.permissionResolution, {
       request_id: permRequestId,
       approved: permBehavior === 'allow',
@@ -1096,15 +1165,26 @@ async function handleRequest(ctx: ClientCtx, frame: RequestFrame): Promise<void>
         ].join('\n')
 
         const access = loadAccess()
-        for (const senderId of access.allowFrom) {
-          if (sock) {
-            const jid = lastKnownJids.get(senderId) ?? toJid(senderId)
-            void sock.sendMessage(jid, { text }).catch((e) => {
-              process.stderr.write(
-                `whatsapp daemon: permission_request send to ${senderId} failed: ${e}\n`,
-              )
-            })
-          }
+        // Route permission prompts to the owner's DM only — never to the
+        // full allowFrom list. Multi-recipient routing leaks the prompt
+        // (which reveals tool name + arguments) and lets non-owners
+        // attempt approvals (which the resolver now rejects, but emitting
+        // the prompt is itself an information leak).
+        const owner = effectiveOwnerId(access)
+        if (!owner) {
+          process.stderr.write(
+            `whatsapp daemon: dropping permission_request — no ownerId set and allowFrom is ambiguous. Run /whatsapp:access owner set <senderId>.\n`,
+          )
+          sendResponse(ctx, id, false, undefined, 'no owner configured')
+          return
+        }
+        if (sock) {
+          const jid = lastKnownJids.get(owner) ?? toJid(owner)
+          void sock.sendMessage(jid, { text }).catch((e) => {
+            process.stderr.write(
+              `whatsapp daemon: permission_request send to owner ${owner} failed: ${e}\n`,
+            )
+          })
         }
         sendResponse(ctx, id, true, { ok: true })
         return

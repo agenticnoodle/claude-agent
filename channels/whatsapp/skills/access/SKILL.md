@@ -33,6 +33,7 @@ Arguments passed: `$ARGUMENTS`
 ```json
 {
   "dmPolicy": "pairing",
+  "ownerId": "<phoneNumber>",
   "allowFrom": ["<phoneNumber>", ...],
   "groups": {
     "<groupJid>": { "requireMention": true, "allowFrom": [] }
@@ -48,6 +49,12 @@ Arguments passed: `$ARGUMENTS`
 ```
 
 Missing file = `{dmPolicy:"pairing", allowFrom:[], groups:{}, pending:{}}`.
+
+`ownerId` is the **single sender authorized to approve tool-permission
+prompts and receive routed permission requests**. It must be a member of
+`allowFrom`. Without it, permission flow is closed (the daemon refuses to
+route or accept approvals). Set automatically on the first pairing; re-set
+via `owner set <senderId>` if you need to migrate.
 
 ---
 
@@ -68,12 +75,38 @@ Parse `$ARGUMENTS` (space-separated). If empty or unrecognized, show status.
    tell the user and stop.
 3. Extract `senderId` and `chatId` from the pending entry.
 4. Add `senderId` to `allowFrom` (dedupe).
-5. Delete `pending[<code>]`.
-6. Write the updated access.json.
-7. `mkdir -p ~/.claude/channels/whatsapp/approved` then write
+5. **If `ownerId` is not set**, set `ownerId = senderId`. (First pairing
+   becomes the owner. Subsequent pairings just add to allowFrom.)
+6. Delete `pending[<code>]`.
+7. Write the updated access.json.
+8. `mkdir -p ~/.claude/channels/whatsapp/approved` then write
    `~/.claude/channels/whatsapp/approved/<senderId>` with `chatId` as the
    file contents. The channel server polls this dir and sends "you're in".
-8. Confirm: who was approved (senderId).
+9. Confirm: who was approved (senderId), and whether they were promoted
+   to `ownerId`.
+
+### `owner show`
+
+1. Read access.json.
+2. Print the current `ownerId` (or "not set" with a hint to run
+   `owner set <senderId>` if there are entries in allowFrom).
+
+### `owner set <senderId>`
+
+1. Read access.json.
+2. Validate that `<senderId>` is a member of `allowFrom`. If not, refuse
+   and ask the user to add them via `allow <senderId>` first — owner must
+   be allowlisted.
+3. Set `ownerId = <senderId>`. Write.
+4. Confirm. Note that any prior owner is replaced (only one owner at a time).
+
+### `owner clear`
+
+1. Read access.json.
+2. `delete access.ownerId`. Write.
+3. Warn: with no owner, the daemon refuses to route or accept tool-permission
+   prompts. Use only if you're rotating the owner — otherwise re-set
+   immediately.
 
 ### `deny <code>`
 
